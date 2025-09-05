@@ -27,6 +27,12 @@
     "paths": {
       "/opt/nodejs/productLayer": [
         "lambda/products/layers/productsLayer/nodejs/productRepository"
+      ],
+      "/opt/nodejs/productEventsLayer": [
+        "lambda/products/layers/productEventsLayer/nodejs/productEventsRepository"
+      ],
+      "/opt/nodejs/ordersLayer": [
+        "lambda/orders/layers/ordersLayer/nodejs/ordersRepository"
       ]
     }
   },

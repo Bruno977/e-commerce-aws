@@ -7,6 +7,7 @@ import { Construct } from "constructs";
 interface EcommerceApiStackProps extends cdk.StackProps {
   productsFetchHandler: lambdaNodejs.NodejsFunction;
   productsAdminHandler: lambdaNodejs.NodejsFunction;
+  ordersHandler: lambdaNodejs.NodejsFunction;
 }
 
 export class EcommerceApiStack extends cdk.Stack {
@@ -33,6 +34,45 @@ export class EcommerceApiStack extends cdk.Stack {
       },
     });
 
+    this.createProductService(props, api);
+  }
+
+  private createOrderService(
+    props: EcommerceApiStackProps,
+    api: apiGateway.RestApi
+  ) {
+    const ordersIntegration = new apiGateway.LambdaIntegration(
+      props.ordersHandler
+    );
+
+    // /orders
+    const ordersResource = api.root.addResource("orders");
+    ordersResource.addMethod("GET", ordersIntegration);
+    ordersResource.addMethod("POST", ordersIntegration);
+
+    const orderDeletionValidator = new apiGateway.RequestValidator(
+      this,
+      "OrderDeletionValidator",
+      {
+        restApi: api,
+        requestValidatorName: "OrderDeletionValidator",
+        validateRequestParameters: true,
+      }
+    );
+    // DELETE /orders?email=abc&orderId=123
+    ordersResource.addMethod("DELETE", ordersIntegration, {
+      requestParameters: {
+        "method.request.querystring.email": true,
+        "method.request.querystring.orderId": true,
+      },
+      requestValidator: orderDeletionValidator,
+    });
+  }
+
+  private createProductService(
+    props: EcommerceApiStackProps,
+    api: apiGateway.RestApi
+  ) {
     const productsFetchIntegration = new apiGateway.LambdaIntegration(
       props.productsFetchHandler
     );

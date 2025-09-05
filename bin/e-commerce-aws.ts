@@ -4,6 +4,9 @@ import { ECommerceAwsStack } from "../lib/e-commerce-aws-stack";
 import { ProductsAppStack } from "../lib/productsApp-stack";
 import { EcommerceApiStack } from "../lib/ecommerceApi-stack";
 import { ProductsAppLayersStack } from "../lib/productsAppLayers-stack";
+import { EventsDdbStack } from "../lib/eventsDdb-stack";
+import { OrdersAppLayersStack } from "../lib/ordersAppLayers-stack";
+import { OrdersAppStack } from "../lib/ordersApp-stack";
 
 const app = new cdk.App();
 
@@ -26,18 +29,41 @@ const productsAppLayersStack = new ProductsAppLayersStack(
   }
 );
 
+const eventsDdbStack = new EventsDdbStack(app, "EventsDdb", {
+  env,
+  tags,
+});
+
 const productsAppStack = new ProductsAppStack(app, "ProductsApp", {
+  eventDdb: eventsDdbStack.table,
   env,
   tags,
 });
 
 productsAppStack.addDependency(productsAppLayersStack);
+productsAppStack.addDependency(eventsDdbStack);
+
+const ordersAppLayersStack = new OrdersAppLayersStack(app, "OrdersAppLayers", {
+  env,
+  tags,
+});
+
+const ordersAppStack = new OrdersAppStack(app, "OrdersApp", {
+  productsDdb: productsAppStack.productsDdb,
+  env,
+  tags,
+});
+
+ordersAppStack.addDependency(productsAppStack);
+ordersAppStack.addDependency(ordersAppLayersStack);
 
 const eCommerceApiStack = new EcommerceApiStack(app, "EcommerceApi", {
   productsFetchHandler: productsAppStack.productsFetchHandler,
   productsAdminHandler: productsAppStack.productsAdminHandler,
+  ordersHandler: ordersAppStack.ordersHandler,
   tags,
   env,
 });
 
 eCommerceApiStack.addDependency(productsAppStack);
+eCommerceApiStack.addDependency(ordersAppStack);

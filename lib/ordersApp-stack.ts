@@ -1,0 +1,76 @@
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as cdk from "aws-cdk-lib";
+import { Construct } from "constructs";
+import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+
+interface OrdersAppStackProps extends cdk.StackProps {
+  productsDdb: dynamodb.Table;
+}
+
+export class OrdersAppStack extends cdk.Stack {
+  readonly ordersHandler: lambdaNodejs.NodejsFunction;
+
+  constructor(scope: Construct, id: string, props: OrdersAppStackProps) {
+    super(scope, id, props);
+
+    const ordersDdb = new dynamodb.Table(this, "OrdersDdb", {
+      tableName: "Orders",
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PROVISIONED,
+      readCapacity: 1,
+      writeCapacity: 1,
+    });
+
+    //Orders Layer
+    const ordersLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "OrdersLayerVersionArn"
+    );
+    const ordersLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "OrdersLayerVersionArn",
+      ordersLayerArn
+    );
+
+    //Products Layer
+    const productsLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "ProductsLayerVersionArn"
+    );
+    const productsLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "ProductsLayerVersion",
+      productsLayerArn
+    );
+
+    this.ordersHandler = new lambdaNodejs.NodejsFunction(
+      this,
+      "OrdersFunction",
+      {
+        functionName: "OrdersFunction",
+        entry: "lambda/orders/ordersFunction.ts",
+        handler: "handler",
+        memorySize: 512,
+        timeout: cdk.Duration.seconds(5),
+        runtime: lambda.Runtime.NODEJS_20_X,
+        bundling: {
+          minify: true,
+          sourceMap: false,
+          nodeModules: ["aws-xray-sdk-core"],
+        },
+        environment: {
+          ORDERS_DDB: ordersDdb.tableName,
+          PRODUCTS_DDB: props.productsDdb.tableName,
+        },
+        layers: [productsLayer, ordersLayer],
+        tracing: lambda.Tracing.ACTIVE,
+        insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
+      }
+    );
+    ordersDdb.grantReadWriteData(this.ordersHandler);
+    props.productsDdb.grantReadData(this.ordersHandler);
+  }
+}

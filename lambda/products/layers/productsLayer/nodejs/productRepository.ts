@@ -42,6 +42,22 @@ export class ProductRepository {
     }
     throw new Error("Product not found");
   }
+
+  async getProductsByIds(productIds: string[]): Promise<Product[]> {
+    const keys: { id: string }[] = [];
+    productIds.forEach((id) => keys.push({ id }));
+
+    const result = await this.ddbClient
+      .batchGet({
+        RequestItems: {
+          [this.productsDdb]: {
+            Keys: keys,
+          },
+        },
+      })
+      .promise();
+    return result.Responses![this.productsDdb] as Product[];
+  }
   async create(product: Product): Promise<Product> {
     product.id = uuid();
     await this.ddbClient

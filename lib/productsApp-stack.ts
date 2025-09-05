@@ -5,12 +5,16 @@ import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 
+interface ProductsAppStackProps extends cdk.StackProps {
+  eventDdb: dynamodb.Table;
+}
+
 export class ProductsAppStack extends cdk.Stack {
   readonly productsFetchHandler: lambdaNodejs.NodejsFunction;
   readonly productsAdminHandler: lambdaNodejs.NodejsFunction;
   readonly productsDdb: dynamodb.Table;
 
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props: ProductsAppStackProps) {
     super(scope, id, props);
 
     this.productsDdb = new dynamodb.Table(this, "ProductsDdb", {
@@ -22,6 +26,17 @@ export class ProductsAppStack extends cdk.Stack {
       writeCapacity: 1,
     });
 
+    //Products Events Layer
+    const productsEventsLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "ProductEventsLayerVersionArn"
+    );
+    const productsEventsLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "ProductsEventsLayerVersion",
+      productsEventsLayerArn
+    );
+
     //Products Layer
     const productsLayerArn = ssm.StringParameter.valueForStringParameter(
       this,
@@ -32,6 +47,31 @@ export class ProductsAppStack extends cdk.Stack {
       "ProductsLayerVersion",
       productsLayerArn
     );
+
+    const productEventHandler = new lambdaNodejs.NodejsFunction(
+      this,
+      "ProductsEventsFunction",
+      {
+        functionName: "ProductsEventsFunction",
+        entry: "lambda/products/productsEventsFunction.ts",
+        handler: "handler",
+        memorySize: 512,
+        timeout: cdk.Duration.seconds(2),
+        runtime: lambda.Runtime.NODEJS_20_X,
+        bundling: {
+          minify: true,
+          sourceMap: false,
+          nodeModules: ["aws-xray-sdk-core"],
+        },
+        environment: {
+          EVENTS_DDB: props.eventDdb.tableName,
+        },
+        layers: [productsEventsLayer],
+        tracing: lambda.Tracing.ACTIVE,
+        insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
+      }
+    );
+    props.eventDdb.grantWriteData(productEventHandler);
 
     this.productsFetchHandler = new lambdaNodejs.NodejsFunction(
       this,
@@ -75,12 +115,14 @@ export class ProductsAppStack extends cdk.Stack {
         },
         environment: {
           PRODUCTS_DDB: this.productsDdb.tableName,
+          PRODUCT_EVENTS_FUNCTION_NAME: productEventHandler.functionName,
         },
-        layers: [productsLayer],
+        layers: [productsLayer, productsEventsLayer],
         tracing: lambda.Tracing.ACTIVE,
         insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }
     );
     this.productsDdb.grantWriteData(this.productsAdminHandler);
+    productEventHandler.grantInvoke(this.productsAdminHandler);
   }
 }
