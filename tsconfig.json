@@ -36,6 +36,9 @@
       ],
       "/opt/nodejs/ordersApiLayer": [
         "lambda/orders/layers/ordersApiLayer/nodejs/ordersApiRepository"
+      ],
+      "/opt/nodejs/ordersEventsLayer": [
+        "lambda/orders/layers/ordersEventsLayer/nodejs/ordersEventsRepository"
       ]
     }
   },

@@ -4,6 +4,8 @@ import { Construct } from "constructs";
 import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 
 interface OrdersAppStackProps extends cdk.StackProps {
   productsDdb: dynamodb.Table;
@@ -46,6 +48,17 @@ export class OrdersAppStack extends cdk.Stack {
       ordersApiLayerArn
     );
 
+    //Orders Events Layer
+    const ordersEventsLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "OrdersEventsLayerVersionArn"
+    );
+    const ordersEventsLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "OrdersEventsLayerVersionArn",
+      ordersEventsLayerArn
+    );
+
     //Products Layer
     const productsLayerArn = ssm.StringParameter.valueForStringParameter(
       this,
@@ -56,6 +69,11 @@ export class OrdersAppStack extends cdk.Stack {
       "ProductsLayerVersion",
       productsLayerArn
     );
+
+    const ordersTopic = new sns.Topic(this, "OrdersTopic", {
+      topicName: "Order event topic",
+      displayName: "order-events",
+    });
 
     this.ordersHandler = new lambdaNodejs.NodejsFunction(
       this,
@@ -75,13 +93,15 @@ export class OrdersAppStack extends cdk.Stack {
         environment: {
           ORDERS_DDB: ordersDdb.tableName,
           PRODUCTS_DDB: props.productsDdb.tableName,
+          ORDERS_EVENTS_TOPIC_ARN: ordersTopic.topicArn,
         },
-        layers: [productsLayer, ordersLayer, ordersApiLayer],
+        layers: [productsLayer, ordersLayer, ordersApiLayer, ordersEventsLayer],
         tracing: lambda.Tracing.ACTIVE,
         insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }
     );
     ordersDdb.grantReadWriteData(this.ordersHandler);
     props.productsDdb.grantReadData(this.ordersHandler);
+    ordersTopic.grantPublish(this.ordersHandler);
   }
 }
