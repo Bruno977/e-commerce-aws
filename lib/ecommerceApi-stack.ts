@@ -35,9 +35,10 @@ export class EcommerceApiStack extends cdk.Stack {
     });
 
     this.createProductService(props, api);
+    this.createOrdersService(props, api);
   }
 
-  private createOrderService(
+  private createOrdersService(
     props: EcommerceApiStackProps,
     api: apiGateway.RestApi
   ) {
@@ -48,7 +49,6 @@ export class EcommerceApiStack extends cdk.Stack {
     // /orders
     const ordersResource = api.root.addResource("orders");
     ordersResource.addMethod("GET", ordersIntegration);
-    ordersResource.addMethod("POST", ordersIntegration);
 
     const orderDeletionValidator = new apiGateway.RequestValidator(
       this,
@@ -66,6 +66,45 @@ export class EcommerceApiStack extends cdk.Stack {
         "method.request.querystring.orderId": true,
       },
       requestValidator: orderDeletionValidator,
+    });
+
+    // POST /orders
+    const orderRequestValidator = new apiGateway.RequestValidator(
+      this,
+      "OrderRequestValidator",
+      {
+        restApi: api,
+        requestValidatorName: "Order Request Validator",
+        validateRequestBody: true,
+      }
+    );
+
+    const orderModel = new apiGateway.Model(this, "OrderModel", {
+      restApi: api,
+      modelName: "OrderModel",
+      schema: {
+        type: apiGateway.JsonSchemaType.OBJECT,
+        properties: {
+          email: { type: apiGateway.JsonSchemaType.STRING },
+          productIds: {
+            type: apiGateway.JsonSchemaType.ARRAY,
+            minItems: 1,
+            items: { type: apiGateway.JsonSchemaType.STRING },
+          },
+          payment: {
+            type: apiGateway.JsonSchemaType.STRING,
+            enum: ["CREDIT_CARD", "DEBIT_CARD", "CASH"],
+          },
+        },
+        required: ["email", "productIds", "payment"],
+      },
+    });
+
+    ordersResource.addMethod("POST", ordersIntegration, {
+      requestValidator: orderRequestValidator,
+      requestModels: {
+        "application/json": orderModel,
+      },
     });
   }
 
@@ -90,10 +129,45 @@ export class EcommerceApiStack extends cdk.Stack {
     );
 
     // POST /products
-    productsResource.addMethod("POST", productsAdminIntegration);
+    const productsRequestValidator = new apiGateway.RequestValidator(
+      this,
+      "ProductsRequestValidator",
+      {
+        restApi: api,
+        requestValidatorName: "Products Request Validator",
+        validateRequestBody: true,
+      }
+    );
+    const productsModel = new apiGateway.Model(this, "ProductsModel", {
+      restApi: api,
+      modelName: "ProductsModel",
+      schema: {
+        type: apiGateway.JsonSchemaType.OBJECT,
+        properties: {
+          productName: { type: apiGateway.JsonSchemaType.STRING },
+          code: { type: apiGateway.JsonSchemaType.STRING },
+          price: { type: apiGateway.JsonSchemaType.NUMBER },
+          model: { type: apiGateway.JsonSchemaType.STRING },
+          productUrl: { type: apiGateway.JsonSchemaType.STRING },
+        },
+        required: ["productName", "code"],
+      },
+    });
+
+    productsResource.addMethod("POST", productsAdminIntegration, {
+      requestValidator: productsRequestValidator,
+      requestModels: {
+        "application/json": productsModel,
+      },
+    });
 
     // PUT /products/{id}
-    productIdResource.addMethod("PUT", productsAdminIntegration);
+    productIdResource.addMethod("PUT", productsAdminIntegration, {
+      requestValidator: productsRequestValidator,
+      requestModels: {
+        "application/json": productsModel,
+      },
+    });
 
     // DELETE /products/{id}
     productIdResource.addMethod("DELETE", productsAdminIntegration);

@@ -35,6 +35,17 @@ export class OrdersAppStack extends cdk.Stack {
       ordersLayerArn
     );
 
+    //Orders API Layer
+    const ordersApiLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "OrdersApiLayerVersionArn"
+    );
+    const ordersApiLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "OrdersApiLayerVersionArn",
+      ordersApiLayerArn
+    );
+
     //Products Layer
     const productsLayerArn = ssm.StringParameter.valueForStringParameter(
       this,
@@ -65,7 +76,7 @@ export class OrdersAppStack extends cdk.Stack {
           ORDERS_DDB: ordersDdb.tableName,
           PRODUCTS_DDB: props.productsDdb.tableName,
         },
-        layers: [productsLayer, ordersLayer],
+        layers: [productsLayer, ordersLayer, ordersApiLayer],
         tracing: lambda.Tracing.ACTIVE,
         insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }
