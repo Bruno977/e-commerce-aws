@@ -4,6 +4,7 @@ import { Construct } from "constructs";
 import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
+import * as iam from "aws-cdk-lib/aws-iam";
 
 interface ProductsAppStackProps extends cdk.StackProps {
   eventDdb: dynamodb.Table;
@@ -71,7 +72,19 @@ export class ProductsAppStack extends cdk.Stack {
         insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }
     );
-    props.eventDdb.grantWriteData(productEventHandler);
+
+    const eventsDdbPolicy = new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ["dynamodb:PutItem"],
+      resources: [props.eventDdb.tableArn],
+      conditions: {
+        ["ForAllValues:StringLike"]: {
+          "dynamodb:LeadingKeys": ["#product_*"],
+        },
+      },
+    });
+
+    productEventHandler.addToRolePolicy(eventsDdbPolicy);
 
     this.productsFetchHandler = new lambdaNodejs.NodejsFunction(
       this,
