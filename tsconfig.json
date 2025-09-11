@@ -39,6 +39,9 @@
       ],
       "/opt/nodejs/ordersEventsLayer": [
         "lambda/orders/layers/ordersEventsLayer/nodejs/ordersEventsRepository"
+      ],
+      "/opt/nodejs/ordersEventsRepositoryLayer": [
+        "lambda/orders/layers/ordersEventsRepositoryLayer/nodejs/ordersEventsRepositoryLayer"
       ]
     }
   },

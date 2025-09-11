@@ -6,9 +6,11 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
+import * as iam from "aws-cdk-lib/aws-iam";
 
 interface OrdersAppStackProps extends cdk.StackProps {
   productsDdb: dynamodb.Table;
+  eventsDdb: dynamodb.Table;
 }
 
 export class OrdersAppStack extends cdk.Stack {
@@ -59,6 +61,18 @@ export class OrdersAppStack extends cdk.Stack {
       ordersEventsLayerArn
     );
 
+    //Orders Events Repository Layer
+    const ordersEventsRepositoryLayerArn =
+      ssm.StringParameter.valueForStringParameter(
+        this,
+        "OrdersEventsRepositoryLayerVersionArn"
+      );
+    const ordersEventsRepositoryLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "OrdersEventsRepositoryLayerVersionArn",
+      ordersEventsRepositoryLayerArn
+    );
+
     //Products Layer
     const productsLayerArn = ssm.StringParameter.valueForStringParameter(
       this,
@@ -71,7 +85,7 @@ export class OrdersAppStack extends cdk.Stack {
     );
 
     const ordersTopic = new sns.Topic(this, "OrdersTopic", {
-      topicName: "Order event topic",
+      topicName: "order-event-topic",
       displayName: "order-events",
     });
 
@@ -103,5 +117,43 @@ export class OrdersAppStack extends cdk.Stack {
     ordersDdb.grantReadWriteData(this.ordersHandler);
     props.productsDdb.grantReadData(this.ordersHandler);
     ordersTopic.grantPublish(this.ordersHandler);
+
+    const orderEventsHandler = new lambdaNodejs.NodejsFunction(
+      this,
+      "OrdersEventsFunction",
+      {
+        functionName: "OrdersEventsFunction",
+        entry: "lambda/orders/ordersEventsFunction.ts",
+        handler: "handler",
+        memorySize: 512,
+        timeout: cdk.Duration.seconds(5),
+        runtime: lambda.Runtime.NODEJS_20_X,
+        bundling: {
+          minify: true,
+          sourceMap: false,
+          nodeModules: ["aws-xray-sdk-core"],
+        },
+        environment: {
+          EVENTS_DDB: props.eventsDdb.tableName,
+        },
+        layers: [ordersEventsLayer, ordersEventsRepositoryLayer],
+        tracing: lambda.Tracing.ACTIVE,
+        insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
+      }
+    );
+    ordersTopic.addSubscription(
+      new subs.LambdaSubscription(orderEventsHandler)
+    );
+    const eventsDdbPolicy = new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ["dynamodb:PutItem"],
+      resources: [props.eventsDdb.tableArn],
+      conditions: {
+        ["ForAllValues:StringLike"]: {
+          "dynamodb:LeadingKeys": ["#order_*"],
+        },
+      },
+    });
+    orderEventsHandler.addToRolePolicy(eventsDdbPolicy);
   }
 }

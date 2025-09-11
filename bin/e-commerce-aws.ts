@@ -52,10 +52,12 @@ const ordersAppStack = new OrdersAppStack(app, "OrdersApp", {
   productsDdb: productsAppStack.productsDdb,
   env,
   tags,
+  eventsDdb: eventsDdbStack.table,
 });
 
 ordersAppStack.addDependency(productsAppStack);
 ordersAppStack.addDependency(ordersAppLayersStack);
+ordersAppStack.addDependency(eventsDdbStack);
 
 const eCommerceApiStack = new EcommerceApiStack(app, "EcommerceApi", {
   productsFetchHandler: productsAppStack.productsFetchHandler,

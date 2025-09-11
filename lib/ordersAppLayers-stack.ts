@@ -43,5 +43,22 @@ export class OrdersAppLayersStack extends cdk.Stack {
       parameterName: "OrdersEventsLayerVersionArn",
       stringValue: ordersEventsLayer.layerVersionArn,
     });
+
+    const ordersEventsRepositoryLayer = new lambda.LayerVersion(
+      this,
+      "OrdersEventsRepositoryLayer",
+      {
+        code: lambda.Code.fromAsset(
+          "lambda/orders/layers/ordersEventsRepositoryLayer"
+        ),
+        compatibleRuntimes: [lambda.Runtime.NODEJS_20_X],
+        layerVersionName: "OrdersEventsRepositoryLayer",
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
+      }
+    );
+    new ssm.StringParameter(this, "OrdersEventsRepositoryLayerVersionArn", {
+      parameterName: "OrdersEventsRepositoryLayerVersionArn",
+      stringValue: ordersEventsRepositoryLayer.layerVersionArn,
+    });
   }
 }

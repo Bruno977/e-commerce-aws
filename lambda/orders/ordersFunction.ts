@@ -1,6 +1,11 @@
-import { DynamoDB } from "aws-sdk";
+import { DynamoDB, SNS } from "aws-sdk";
 import { Order, OrderProduct, OrdersRepository } from "/opt/nodejs/ordersLayer";
 import { Product, ProductRepository } from "/opt/nodejs/productLayer";
+import {
+  OrderEvent,
+  OrderEventsType,
+  Envelope,
+} from "/opt/nodejs/ordersEventsLayer";
 import * as AWSXRay from "aws-xray-sdk";
 import {
   APIGatewayProxyEvent,
@@ -20,8 +25,10 @@ AWSXRay.captureAWS(require("aws-sdk"));
 
 const ordersDdb = process.env.ORDERS_DDB!;
 const productsDdb = process.env.PRODUCTS_DDB!;
+const ordersEventsTopicArn = process.env.ORDERS_EVENTS_TOPIC_ARN!;
 
 const ddbClient = new DynamoDB.DocumentClient();
+const snsClient = new SNS();
 
 const orderRepository = new OrdersRepository(ddbClient, ordersDdb);
 const productRepository = new ProductRepository(ddbClient, productsDdb);
@@ -85,6 +92,17 @@ export async function handler(
       const order = buildOrder(orderRequest, products);
       const orderCreated = await orderRepository.createOrder(order);
       const orderResponse = convertToOrderResponse(orderCreated);
+
+      const eventResult = await sendOrderEvent(
+        orderCreated,
+        OrderEventsType.CREATED,
+        lambdaRequestId
+      );
+
+      console.log(
+        `Order created event sent - OrderId: ${orderCreated.sk} - MessageId: ${eventResult.MessageId}`
+      );
+
       return {
         statusCode: 201,
         body: JSON.stringify(orderResponse),
@@ -101,6 +119,17 @@ export async function handler(
     const orderId = event.queryStringParameters!.orderId;
     try {
       const orderDeleted = await orderRepository.deleteOrder(email!, orderId!);
+
+      const eventResult = await sendOrderEvent(
+        orderDeleted,
+        OrderEventsType.DELETED,
+        lambdaRequestId
+      );
+
+      console.log(
+        `Order deleted event sent - OrderId: ${orderDeleted.sk} - MessageId: ${eventResult.MessageId}`
+      );
+
       return {
         statusCode: 200,
         body: JSON.stringify(convertToOrderResponse(orderDeleted)),
@@ -117,6 +146,35 @@ export async function handler(
     statusCode: 400,
     body: JSON.stringify("Bad request"),
   };
+}
+
+function sendOrderEvent(
+  order: Order,
+  eventType: OrderEventsType,
+  lambdaRequestId: string
+) {
+  const productCodes: string[] = [];
+  order.products.forEach((product: OrderProduct) => {
+    productCodes.push(product.code);
+  });
+  const orderEvent: OrderEvent = {
+    email: order.pk,
+    orderId: order.sk!,
+    billing: order.billing,
+    shipping: order.shipping,
+    productCodes: productCodes,
+    requestId: lambdaRequestId,
+  };
+  const envelope: Envelope = {
+    eventType,
+    data: JSON.stringify(orderEvent),
+  };
+  return snsClient
+    .publish({
+      TopicArn: ordersEventsTopicArn,
+      Message: JSON.stringify(envelope),
+    })
+    .promise();
 }
 
 function convertToOrderResponse(order: Order): OrderResponse {
