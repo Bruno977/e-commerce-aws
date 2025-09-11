@@ -21,6 +21,8 @@ import {
   ShippingType,
 } from "/opt/nodejs/ordersApiLayer";
 
+import { v4 as uuid } from "uuid";
+
 AWSXRay.captureAWS(require("aws-sdk"));
 
 const ordersDdb = process.env.ORDERS_DDB!;
@@ -90,22 +92,26 @@ export async function handler(
     );
     if (products.length === orderRequest.productIds.length) {
       const order = buildOrder(orderRequest, products);
-      const orderCreated = await orderRepository.createOrder(order);
-      const orderResponse = convertToOrderResponse(orderCreated);
+      const orderCreatedPromise = orderRepository.createOrder(order);
 
-      const eventResult = await sendOrderEvent(
-        orderCreated,
+      const eventResultPromise = sendOrderEvent(
+        order,
         OrderEventsType.CREATED,
         lambdaRequestId
       );
 
+      const result = await Promise.all([
+        orderCreatedPromise,
+        eventResultPromise,
+      ]);
+
       console.log(
-        `Order created event sent - OrderId: ${orderCreated.sk} - MessageId: ${eventResult.MessageId}`
+        `Order created event sent - OrderId: ${order.sk} - MessageId: ${result[1].MessageId}`
       );
 
       return {
         statusCode: 201,
-        body: JSON.stringify(orderResponse),
+        body: JSON.stringify(convertToOrderResponse(order)),
       };
     } else {
       return {
@@ -215,6 +221,8 @@ function buildOrder(orderRequest: OrderRequest, products: Product[]): Order {
   });
   const order: Order = {
     pk: orderRequest.email,
+    sk: uuid(),
+    createdAt: Date.now(),
     billing: {
       payment: orderRequest.payment,
       totalPrice,
