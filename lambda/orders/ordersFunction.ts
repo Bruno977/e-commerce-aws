@@ -179,6 +179,12 @@ function sendOrderEvent(
     .publish({
       TopicArn: ordersEventsTopicArn,
       Message: JSON.stringify(envelope),
+      MessageAttributes: {
+        eventType: {
+          DataType: "String",
+          StringValue: eventType,
+        },
+      },
     })
     .promise();
 }
