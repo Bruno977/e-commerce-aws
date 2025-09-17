@@ -5,6 +5,7 @@ import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as sqs from "aws-cdk-lib/aws-sqs";
 
 interface ProductsAppStackProps extends cdk.StackProps {
   eventDdb: dynamodb.Table;
@@ -49,6 +50,13 @@ export class ProductsAppStack extends cdk.Stack {
       productsLayerArn
     );
 
+    const productEventsDlq = new sqs.Queue(this, "ProductEventsDLQ", {
+      queueName: "product-events-dlq",
+      enforceSSL: false,
+      encryption: sqs.QueueEncryption.UNENCRYPTED,
+      retentionPeriod: cdk.Duration.days(10),
+    });
+
     const productEventHandler = new lambdaNodejs.NodejsFunction(
       this,
       "ProductsEventsFunction",
@@ -68,6 +76,8 @@ export class ProductsAppStack extends cdk.Stack {
           EVENTS_DDB: props.eventDdb.tableName,
         },
         layers: [productsEventsLayer],
+        deadLetterQueueEnabled: true,
+        deadLetterQueue: productEventsDlq,
         tracing: lambda.Tracing.ACTIVE,
         insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }
