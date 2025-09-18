@@ -160,7 +160,7 @@ function sendOrderEvent(
   lambdaRequestId: string
 ) {
   const productCodes: string[] = [];
-  order.products.forEach((product: OrderProduct) => {
+  order.products?.forEach((product: OrderProduct) => {
     productCodes.push(product.code);
   });
   const orderEvent: OrderEvent = {
@@ -191,7 +191,7 @@ function sendOrderEvent(
 
 function convertToOrderResponse(order: Order): OrderResponse {
   const orderProducts: OrderProductResponse[] = [];
-  order.products.forEach((product: OrderProduct) => {
+  order.products?.forEach((product: OrderProduct) => {
     orderProducts.push({
       code: product.code,
       price: product.price,
@@ -209,7 +209,7 @@ function convertToOrderResponse(order: Order): OrderResponse {
       type: order.shipping.type as ShippingType,
       carrier: order.shipping.carrier as CarrierType,
     },
-    products: orderProducts,
+    products: orderProducts.length ? orderProducts : undefined,
   };
   return orderResponse;
 }

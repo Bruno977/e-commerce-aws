@@ -17,7 +17,7 @@ export interface Order {
     payment: "CREDIT_CARD" | "DEBIT_CARD" | "CASH";
     totalPrice: number;
   };
-  products: OrderProduct[];
+  products?: OrderProduct[];
 }
 
 export class OrdersRepository {
@@ -41,6 +41,7 @@ export class OrdersRepository {
     const result = await this.ddbClient
       .scan({
         TableName: this.ordersDdb,
+        ProjectionExpression: "pk, sk, createdAt, shipping, billing",
       })
       .promise();
     return result.Items as Order[];
@@ -53,6 +54,7 @@ export class OrdersRepository {
         ExpressionAttributeValues: {
           ":email": email,
         },
+        ProjectionExpression: "pk, sk, createdAt, shipping, billing",
       })
       .promise();
     return result.Items as Order[];
