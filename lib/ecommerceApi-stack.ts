@@ -8,6 +8,7 @@ interface EcommerceApiStackProps extends cdk.StackProps {
   productsFetchHandler: lambdaNodejs.NodejsFunction;
   productsAdminHandler: lambdaNodejs.NodejsFunction;
   ordersHandler: lambdaNodejs.NodejsFunction;
+  orderEventsFetchHandler: lambdaNodejs.NodejsFunction;
 }
 
 export class EcommerceApiStack extends cdk.Stack {
@@ -105,6 +106,30 @@ export class EcommerceApiStack extends cdk.Stack {
       requestModels: {
         "application/json": orderModel,
       },
+    });
+
+    // /order/events
+    const orderEventsResource = ordersResource.addResource("events");
+
+    const orderEventsFetchValidator = new apiGateway.RequestValidator(
+      this,
+      "OrderEventsFetchValidator",
+      {
+        restApi: api,
+        requestValidatorName: "OrderEventsFetchValidator",
+        validateRequestParameters: true,
+      }
+    );
+    const orderEventsFunctionIntegration = new apiGateway.LambdaIntegration(
+      props.orderEventsFetchHandler
+    );
+    // GET /orders/events?email=abc
+    orderEventsResource.addMethod("GET", orderEventsFunctionIntegration, {
+      requestParameters: {
+        "method.request.querystring.email": true,
+        "method.request.querystring.eventType": false,
+      },
+      requestValidator: orderEventsFetchValidator,
     });
   }
 
