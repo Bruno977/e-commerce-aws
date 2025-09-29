@@ -42,6 +42,15 @@
       ],
       "/opt/nodejs/ordersEventsRepositoryLayer": [
         "lambda/orders/layers/ordersEventsRepositoryLayer/nodejs/ordersEventsRepositoryLayer"
+      ],
+      "/opt/nodejs/invoicesTransaction": [
+        "lambda/invoices/layers/invoicesTransaction/nodejs/invoicesTransaction"
+      ],
+      "/opt/nodejs/invoicesRepository": [
+        "lambda/invoices/layers/invoicesRepository/nodejs/invoicesRepository"
+      ],
+      "/opt/nodejs/invoicesWSConnection": [
+        "lambda/invoices/layers/invoicesWSConnection/nodejs/invoicesWSConnection"
       ]
     }
   },
