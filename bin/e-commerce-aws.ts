@@ -86,6 +86,7 @@ const invoicesAppLayerStack = new InvoicesAppLayersStack(
 );
 
 const invoiceWSApiStack = new InvoiceWSApiStack(app, "InvoiceApi", {
+  eventsDdb: eventsDdbStack.table,
   tags: {
     cost: "InvoiceApp",
     team: "Bruno",
@@ -94,3 +95,4 @@ const invoiceWSApiStack = new InvoiceWSApiStack(app, "InvoiceApi", {
 });
 
 invoiceWSApiStack.addDependency(invoicesAppLayerStack);
+invoiceWSApiStack.addDependency(eventsDdbStack);
