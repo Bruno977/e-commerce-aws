@@ -1,5 +1,5 @@
 import { Context, DynamoDBStreamEvent, AttributeValue } from "aws-lambda";
-import { ApiGatewayManagementApi, DynamoDB } from "aws-sdk";
+import { ApiGatewayManagementApi, DynamoDB, EventBridge } from "aws-sdk";
 import * as AWSXRay from "aws-xray-sdk";
 import { InvoiceWSService } from "/opt/nodejs/invoicesWSConnection";
 
@@ -7,11 +7,13 @@ AWSXRay.captureAWS(require("aws-sdk"));
 
 const eventsDdb = process.env.EVENTS_DDB!;
 const invoicesWsApiEndpoint = process.env.INVOICE_WSAPI_ENDPOINT!.substring(6);
+const auditBusName = process.env.AUDIT_BUS_NAME!;
 
 const ddbClient = new DynamoDB.DocumentClient();
 const apigwManagementApi = new ApiGatewayManagementApi({
   endpoint: invoicesWsApiEndpoint,
 });
+const eventBridgeClient = new EventBridge();
 
 const invoiceWSService = new InvoiceWSService(apigwManagementApi);
 
@@ -55,11 +57,29 @@ async function processExpiredTransaction(invoiceTransactionImage: {
     console.log(
       `Invoice import failed - Status: ${invoiceTransactionImage.transactionStatus.S}`
     );
-    await invoiceWSService.sendInvoiceStatus(
+    const putEventPromise = eventBridgeClient
+      .putEvents({
+        Entries: [
+          {
+            Source: "app.invoice",
+            EventBusName: auditBusName,
+            DetailType: "invoice",
+            Time: new Date(),
+            Detail: JSON.stringify({
+              errorDetails: "TIMEOUT",
+              transactionId: transactionId,
+            }),
+          },
+        ],
+      })
+      .promise();
+    const sendStatusPromise = invoiceWSService.sendInvoiceStatus(
       transactionId,
       connectionId,
       "TIMEOUT"
     );
+    await Promise.all([putEventPromise, sendStatusPromise]);
+
     await invoiceWSService.disconnectClient(connectionId);
   }
 }

@@ -5,6 +5,7 @@ import { Envelope, OrderEvent } from "/opt/nodejs/ordersEventsLayer";
 import { PromiseResult } from "aws-sdk/lib/request";
 
 AWSXRay.captureAWS(require("aws-sdk"));
+const email = process.env.EMAIL ?? "";
 
 const sesClient = new SES();
 export async function handler(
@@ -41,8 +42,8 @@ function sendOrderEmail(body: SNSMessage) {
           Data: "Recebemos seu pedido!",
         },
       },
-      Source: "bruno_151997@hotmail.com",
-      ReplyToAddresses: ["bruno_151997@hotmail.com"],
+      Source: email,
+      ReplyToAddresses: [email],
     })
     .promise();
 }

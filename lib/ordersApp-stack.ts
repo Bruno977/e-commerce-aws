@@ -1,6 +1,6 @@
+import "dotenv/config";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as cdk from "aws-cdk-lib";
-import { Construct } from "constructs";
 import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
@@ -8,12 +8,20 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as sqs from "aws-cdk-lib/aws-sqs";
+import * as event from "aws-cdk-lib/aws-events";
 import * as lambdaEventSource from "aws-cdk-lib/aws-lambda-event-sources";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as cw from "aws-cdk-lib/aws-cloudwatch";
+import * as cw_actions from "aws-cdk-lib/aws-cloudwatch-actions";
+import { Construct } from "constructs";
 
 interface OrdersAppStackProps extends cdk.StackProps {
   productsDdb: dynamodb.Table;
   eventsDdb: dynamodb.Table;
+  auditBus: event.EventBus;
 }
+
+const email = process.env.EMAIL!;
 
 export class OrdersAppStack extends cdk.Stack {
   readonly ordersHandler: lambdaNodejs.NodejsFunction;
@@ -29,6 +37,22 @@ export class OrdersAppStack extends cdk.Stack {
       billingMode: dynamodb.BillingMode.PROVISIONED,
       readCapacity: 1,
       writeCapacity: 1,
+    });
+
+    const writeThrottleEventsMetric = ordersDdb.metric("WriteThrottleEvents", {
+      statistic: "SampleCount",
+      period: cdk.Duration.minutes(2),
+      unit: cw.Unit.COUNT,
+    });
+
+    writeThrottleEventsMetric.createAlarm(this, "WriteThrottleEvents", {
+      alarmName: "WriteThrottleEvents",
+      actionsEnabled: false,
+      evaluationPeriods: 1,
+      threshold: 10,
+      comparisonOperator:
+        cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
     });
 
     //Orders Layer
@@ -111,6 +135,7 @@ export class OrdersAppStack extends cdk.Stack {
           ORDERS_DDB: ordersDdb.tableName,
           PRODUCTS_DDB: props.productsDdb.tableName,
           ORDERS_EVENTS_TOPIC_ARN: ordersTopic.topicArn,
+          AUDIT_BUS_NAME: props.auditBus.eventBusName,
         },
         layers: [productsLayer, ordersLayer, ordersApiLayer, ordersEventsLayer],
         tracing: lambda.Tracing.ACTIVE,
@@ -120,6 +145,46 @@ export class OrdersAppStack extends cdk.Stack {
     ordersDdb.grantReadWriteData(this.ordersHandler);
     props.productsDdb.grantReadData(this.ordersHandler);
     ordersTopic.grantPublish(this.ordersHandler);
+    props.auditBus.grantPutEventsTo(this.ordersHandler);
+
+    const productNotFoundMetricFilter =
+      this.ordersHandler.logGroup.addMetricFilter(
+        "ProductNotFoundMetricFilter",
+        {
+          metricName: "OrderWithNonValidProduct",
+          metricNamespace: "ProductNotFound",
+          filterPattern: logs.FilterPattern.literal(
+            "Some product was not found"
+          ),
+        }
+      );
+
+    const productNotFoundAlarm = productNotFoundMetricFilter
+      .metric()
+      .with({
+        statistic: "Sum",
+        period: cdk.Duration.minutes(2),
+      })
+      .createAlarm(this, "ProductNotFoundAlarm", {
+        alarmName: "OrderWithNonValidProduct",
+        alarmDescription:
+          "Some Product was not found while creating a new Order",
+        evaluationPeriods: 1,
+        threshold: 2,
+        actionsEnabled: true,
+        comparisonOperator:
+          cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      });
+
+    const orderAlarmsTopic = new sns.Topic(this, "OrderAlarmsTopic", {
+      topicName: "order-alarms-topic",
+      displayName: "order-alarms",
+    });
+
+    orderAlarmsTopic.addSubscription(new subs.EmailSubscription(email));
+    productNotFoundAlarm.addAlarmAction(
+      new cw_actions.SnsAction(orderAlarmsTopic)
+    );
 
     const orderEventsHandler = new lambdaNodejs.NodejsFunction(
       this,
