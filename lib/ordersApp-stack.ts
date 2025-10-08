@@ -111,6 +111,17 @@ export class OrdersAppStack extends cdk.Stack {
       productsLayerArn
     );
 
+    //Auth User Info Layer
+    const authUserInfoLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "AuthUserInfoLayerVersionArn"
+    );
+    const authUserInfoLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "AuthUserInfoLayerVersionArn",
+      authUserInfoLayerArn
+    );
+
     const ordersTopic = new sns.Topic(this, "OrdersTopic", {
       topicName: "order-event-topic",
       displayName: "order-events",
@@ -137,9 +148,15 @@ export class OrdersAppStack extends cdk.Stack {
           ORDERS_EVENTS_TOPIC_ARN: ordersTopic.topicArn,
           AUDIT_BUS_NAME: props.auditBus.eventBusName,
         },
-        layers: [productsLayer, ordersLayer, ordersApiLayer, ordersEventsLayer],
+        layers: [
+          productsLayer,
+          ordersLayer,
+          ordersApiLayer,
+          ordersEventsLayer,
+          authUserInfoLayer,
+        ],
         tracing: lambda.Tracing.ACTIVE,
-        insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
+        // insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }
     );
     ordersDdb.grantReadWriteData(this.ordersHandler);

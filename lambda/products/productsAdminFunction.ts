@@ -4,10 +4,11 @@ import {
   Context,
 } from "aws-lambda";
 
-import { DynamoDB, Lambda } from "aws-sdk";
+import { CognitoIdentityServiceProvider, DynamoDB, Lambda } from "aws-sdk";
 import { ProductEvent, ProductEventType } from "/opt/nodejs/productEventsLayer";
 import { Product, ProductRepository } from "/opt/nodejs/productLayer";
 import * as AWSXRay from "aws-xray-sdk";
+import { AuthInfoService } from "/opt/nodejs/authUserInfo";
 
 AWSXRay.captureAWS(require("aws-sdk"));
 
@@ -16,8 +17,11 @@ const ProductEventFunctionName = process.env.PRODUCT_EVENTS_FUNCTION_NAME!;
 
 const ddbClient = new DynamoDB.DocumentClient();
 const lambdaClient = new Lambda();
+const cognitoIdentityServiceProvider = new CognitoIdentityServiceProvider();
 
 const productRepository = new ProductRepository(ddbClient, productDdb);
+
+const authInfoService = new AuthInfoService(cognitoIdentityServiceProvider);
 
 export async function handler(
   event: APIGatewayProxyEvent,
@@ -29,6 +33,9 @@ export async function handler(
   console.log(
     `API Gateway Request ID: ${apiRequestId} - Lambda Request ID: ${lambdaRequestId}`
   );
+  const userEmail = await authInfoService.getUserInfo(
+    event.requestContext.authorizer
+  );
 
   if (event.resource === "/products") {
     console.log("POST /products");
@@ -37,7 +44,7 @@ export async function handler(
     const response = await sendProductEvent(
       createdProduct,
       ProductEventType.CREATED,
-      "jhondoe@example.com",
+      userEmail,
       lambdaRequestId
     );
     console.log(response);
@@ -58,7 +65,7 @@ export async function handler(
         const response = await sendProductEvent(
           updatedProduct,
           ProductEventType.UPDATED,
-          "jhondoe@example.com",
+          userEmail,
           lambdaRequestId
         );
         console.log(response);
@@ -81,7 +88,7 @@ export async function handler(
         const response = await sendProductEvent(
           product,
           ProductEventType.DELETED,
-          "jhondoe@example.com",
+          userEmail,
           lambdaRequestId
         );
         console.log(response);

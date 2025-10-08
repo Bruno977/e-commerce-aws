@@ -1,4 +1,9 @@
-import { DynamoDB, EventBridge, SNS } from "aws-sdk";
+import {
+  CognitoIdentityServiceProvider,
+  DynamoDB,
+  EventBridge,
+  SNS,
+} from "aws-sdk";
 import { Order, OrderProduct, OrdersRepository } from "/opt/nodejs/ordersLayer";
 import { Product, ProductRepository } from "/opt/nodejs/productLayer";
 import {
@@ -22,6 +27,7 @@ import {
 } from "/opt/nodejs/ordersApiLayer";
 
 import { v4 as uuid } from "uuid";
+import { AuthInfoService } from "/opt/nodejs/authUserInfo";
 
 AWSXRay.captureAWS(require("aws-sdk"));
 
@@ -33,9 +39,11 @@ const auditBusName = process.env.AUDIT_BUS_NAME!;
 const ddbClient = new DynamoDB.DocumentClient();
 const snsClient = new SNS();
 const eventBridgeClient = new EventBridge();
+const cognitoIdentityServiceProvider = new CognitoIdentityServiceProvider();
 
 const orderRepository = new OrdersRepository(ddbClient, ordersDdb);
 const productRepository = new ProductRepository(ddbClient, productsDdb);
+const authInfoService = new AuthInfoService(cognitoIdentityServiceProvider);
 
 export async function handler(
   event: APIGatewayProxyEvent,
@@ -80,11 +88,18 @@ export async function handler(
       }
     } else {
       //Get all orders
-      const orders = await orderRepository.getAllOrders();
-      return {
-        statusCode: 200,
-        body: JSON.stringify(orders.map(convertToOrderResponse)),
-      };
+      if (authInfoService.isAdminUser(event.requestContext.authorizer)) {
+        const orders = await orderRepository.getAllOrders();
+        return {
+          statusCode: 200,
+          body: JSON.stringify(orders.map(convertToOrderResponse)),
+        };
+      } else {
+        return {
+          statusCode: 403,
+          body: JSON.stringify("Forbidden"),
+        };
+      }
     }
   } else if (method === "POST") {
     console.log("POST /orders");

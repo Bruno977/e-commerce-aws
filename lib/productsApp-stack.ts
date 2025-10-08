@@ -50,6 +50,17 @@ export class ProductsAppStack extends cdk.Stack {
       productsLayerArn
     );
 
+    //Auth User Info Layer
+    const authUserInfoLayerArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      "AuthUserInfoLayerVersionArn"
+    );
+    const authUserInfoLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      "AuthUserInfoLayerVersionArn",
+      authUserInfoLayerArn
+    );
+
     const productEventsDlq = new sqs.Queue(this, "ProductEventsDLQ", {
       queueName: "product-events-dlq",
       enforceSSL: false,
@@ -140,7 +151,7 @@ export class ProductsAppStack extends cdk.Stack {
           PRODUCTS_DDB: this.productsDdb.tableName,
           PRODUCT_EVENTS_FUNCTION_NAME: productEventHandler.functionName,
         },
-        layers: [productsLayer, productsEventsLayer],
+        layers: [productsLayer, productsEventsLayer, authUserInfoLayer],
         tracing: lambda.Tracing.ACTIVE,
         insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
       }

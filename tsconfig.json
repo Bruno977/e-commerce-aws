@@ -51,6 +51,9 @@
       ],
       "/opt/nodejs/invoicesWSConnection": [
         "lambda/invoices/layers/invoicesWSConnection/nodejs/invoicesWSConnection"
+      ],
+      "/opt/nodejs/authUserInfo": [
+        "lambda/auth/layers/authUserInfo/nodejs/authUserInfo"
       ]
     }
   },

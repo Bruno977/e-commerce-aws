@@ -2,6 +2,9 @@ import * as cdk from "aws-cdk-lib";
 import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as apiGateway from "aws-cdk-lib/aws-apigateway";
 import * as cwLogs from "aws-cdk-lib/aws-logs";
+import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 
 interface EcommerceApiStackProps extends cdk.StackProps {
@@ -12,6 +15,12 @@ interface EcommerceApiStackProps extends cdk.StackProps {
 }
 
 export class EcommerceApiStack extends cdk.Stack {
+  private productsAuthorizer: apiGateway.CognitoUserPoolsAuthorizer;
+  private productsAdminAuthorizer: apiGateway.CognitoUserPoolsAuthorizer;
+  private ordersAuthorizer: apiGateway.CognitoUserPoolsAuthorizer;
+  private customerPool: cognito.UserPool;
+  private adminPool: cognito.UserPool;
+
   constructor(scope: Construct, id: string, props: EcommerceApiStackProps) {
     super(scope, id, props);
 
@@ -34,9 +43,251 @@ export class EcommerceApiStack extends cdk.Stack {
         }),
       },
     });
+    this.createCognitoAuth();
+    const adminUserPolicyStatement = new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ["cognito-idp:AdminGetUser"],
+      resources: [this.adminPool.userPoolArn],
+    });
+    const adminUserPolicy = new iam.Policy(this, "AdminUserPolicy", {
+      statements: [adminUserPolicyStatement],
+    });
+
+    adminUserPolicy.attachToRole(<iam.Role>props.productsAdminHandler.role);
 
     this.createProductService(props, api);
     this.createOrdersService(props, api);
+  }
+
+  private createCognitoAuth() {
+    const postConfirmationHandler = new lambdaNodejs.NodejsFunction(
+      this,
+      "PostConfirmationFunction",
+      {
+        functionName: "PostConfirmationFunction",
+        entry: "lambda/auth/postConfirmationFunction.ts",
+        handler: "handler",
+        memorySize: 512,
+        timeout: cdk.Duration.seconds(5),
+        runtime: lambda.Runtime.NODEJS_20_X,
+        bundling: {
+          minify: true,
+          sourceMap: false,
+          nodeModules: ["aws-xray-sdk-core"],
+        },
+        tracing: lambda.Tracing.ACTIVE,
+        insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
+      }
+    );
+
+    const preAuthenticationHandler = new lambdaNodejs.NodejsFunction(
+      this,
+      "PreAuthenticationFunction",
+      {
+        functionName: "PreAuthenticationFunction",
+        entry: "lambda/auth/preAuthenticationFunction.ts",
+        handler: "handler",
+        memorySize: 512,
+        timeout: cdk.Duration.seconds(5),
+        runtime: lambda.Runtime.NODEJS_20_X,
+        bundling: {
+          minify: true,
+          sourceMap: false,
+          nodeModules: ["aws-xray-sdk-core"],
+        },
+        tracing: lambda.Tracing.ACTIVE,
+        insightsVersion: lambda.LambdaInsightsVersion.VERSION_1_0_119_0,
+      }
+    );
+
+    //Cognito customer UserPool
+    this.customerPool = new cognito.UserPool(this, "CustomerPool", {
+      lambdaTriggers: {
+        preAuthentication: preAuthenticationHandler,
+        postConfirmation: postConfirmationHandler,
+      },
+      userPoolName: "CustomerPool",
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      selfSignUpEnabled: true,
+      autoVerify: { email: true, phone: false },
+      userVerification: {
+        emailSubject: "Verify your email for the Ecommerce App!",
+        emailBody:
+          "Thanks for signing up to our Ecommerce App! Your verification code is {####}",
+        emailStyle: cognito.VerificationEmailStyle.CODE,
+      },
+      signInAliases: {
+        username: false,
+        email: true,
+      },
+      standardAttributes: {
+        fullname: {
+          required: true,
+          mutable: false,
+        },
+      },
+      passwordPolicy: {
+        minLength: 8,
+        requireLowercase: true,
+        requireUppercase: true,
+        requireDigits: true,
+        requireSymbols: true,
+        tempPasswordValidity: cdk.Duration.days(3),
+      },
+      accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+    });
+
+    //Cognito admin UserPool
+    this.adminPool = new cognito.UserPool(this, "AdminPool", {
+      userPoolName: "AdminPool",
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      selfSignUpEnabled: false,
+      userInvitation: {
+        emailSubject: "Your admin account for the Ecommerce App",
+        emailBody:
+          "Your username is {username} and temporary password is {####}",
+      },
+
+      signInAliases: {
+        username: false,
+        email: true,
+      },
+      standardAttributes: {
+        email: {
+          required: true,
+          mutable: false,
+        },
+      },
+      passwordPolicy: {
+        minLength: 8,
+        requireLowercase: true,
+        requireUppercase: true,
+        requireDigits: true,
+        requireSymbols: true,
+        tempPasswordValidity: cdk.Duration.days(3),
+      },
+      accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+    });
+
+    this.customerPool.addDomain("CustomerDomain", {
+      cognitoDomain: {
+        domainPrefix: "pcs-customer-service",
+      },
+    });
+
+    this.adminPool.addDomain("AdminDomain", {
+      cognitoDomain: {
+        domainPrefix: "pcs-admin-service",
+      },
+    });
+
+    const customerWebScope = new cognito.ResourceServerScope({
+      scopeName: "web",
+      scopeDescription: "Customer web operation",
+    });
+
+    const customerMobileScope = new cognito.ResourceServerScope({
+      scopeName: "mobile",
+      scopeDescription: "Customer mobile operation",
+    });
+
+    const adminWebScope = new cognito.ResourceServerScope({
+      scopeName: "web",
+      scopeDescription: "Admin web operation",
+    });
+
+    const customerResourceServer = this.customerPool.addResourceServer(
+      "CustomerResourceServer",
+      {
+        identifier: "customer",
+        userPoolResourceServerName: "CustomerResourceServer",
+        scopes: [customerWebScope, customerMobileScope],
+      }
+    );
+
+    const adminResourceServer = this.adminPool.addResourceServer(
+      "AdminResourceServer",
+      {
+        identifier: "admin",
+        userPoolResourceServerName: "AdminResourceServer",
+        scopes: [adminWebScope],
+      }
+    );
+
+    this.customerPool.addClient("customer-web-client", {
+      userPoolClientName: "customerWebClient",
+      authFlows: {
+        userPassword: true,
+      },
+      accessTokenValidity: cdk.Duration.hours(1),
+      refreshTokenValidity: cdk.Duration.days(7),
+      oAuth: {
+        scopes: [
+          cognito.OAuthScope.resourceServer(
+            customerResourceServer,
+            customerWebScope
+          ),
+        ],
+      },
+    });
+
+    this.customerPool.addClient("customer-mobile-client", {
+      userPoolClientName: "customerMobileClient",
+      authFlows: {
+        userPassword: true,
+      },
+      accessTokenValidity: cdk.Duration.hours(1),
+      refreshTokenValidity: cdk.Duration.days(7),
+      oAuth: {
+        scopes: [
+          cognito.OAuthScope.resourceServer(
+            customerResourceServer,
+            customerMobileScope
+          ),
+        ],
+      },
+    });
+
+    this.adminPool.addClient("admin-web-client", {
+      userPoolClientName: "adminWebClient",
+      authFlows: {
+        userPassword: true,
+      },
+      accessTokenValidity: cdk.Duration.hours(1),
+      refreshTokenValidity: cdk.Duration.days(7),
+      oAuth: {
+        scopes: [
+          cognito.OAuthScope.resourceServer(adminResourceServer, adminWebScope),
+        ],
+      },
+    });
+
+    this.productsAuthorizer = new apiGateway.CognitoUserPoolsAuthorizer(
+      this,
+      "ProductsAuthorizer",
+      {
+        authorizerName: "ProductsAuthorizer",
+        cognitoUserPools: [this.customerPool, this.adminPool],
+      }
+    );
+
+    this.productsAdminAuthorizer = new apiGateway.CognitoUserPoolsAuthorizer(
+      this,
+      "ProductsAdminAuthorizer",
+      {
+        authorizerName: "ProductsAdminAuthorizer",
+        cognitoUserPools: [this.adminPool],
+      }
+    );
+
+    this.ordersAuthorizer = new apiGateway.CognitoUserPoolsAuthorizer(
+      this,
+      "OrdersAuthorizer",
+      {
+        authorizerName: "OrdersAuthorizer",
+        cognitoUserPools: [this.customerPool, this.adminPool],
+      }
+    );
   }
 
   private createOrdersService(
@@ -49,7 +300,11 @@ export class EcommerceApiStack extends cdk.Stack {
 
     // /orders
     const ordersResource = api.root.addResource("orders");
-    ordersResource.addMethod("GET", ordersIntegration);
+    ordersResource.addMethod("GET", ordersIntegration, {
+      authorizer: this.ordersAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["customer/web", "customer/mobile", "admin/web"],
+    });
 
     const orderDeletionValidator = new apiGateway.RequestValidator(
       this,
@@ -67,6 +322,9 @@ export class EcommerceApiStack extends cdk.Stack {
         "method.request.querystring.orderId": true,
       },
       requestValidator: orderDeletionValidator,
+      authorizer: this.ordersAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["customer/web", "admin/web"],
     });
 
     // POST /orders
@@ -106,6 +364,9 @@ export class EcommerceApiStack extends cdk.Stack {
       requestModels: {
         "application/json": orderModel,
       },
+      authorizer: this.ordersAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["customer/web", "admin/web"],
     });
 
     // /order/events
@@ -141,13 +402,33 @@ export class EcommerceApiStack extends cdk.Stack {
       props.productsFetchHandler
     );
 
+    const productsFetchWebMobileIntegrationOption = {
+      authorizer: this.productsAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["customer/web", "customer/mobile", "admin/web"],
+    };
+
+    const productsFetchWebIntegrationOption = {
+      authorizer: this.productsAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["customer/web", "admin/web"],
+    };
+
     // /products
     const productsResource = api.root.addResource("products");
-    productsResource.addMethod("GET", productsFetchIntegration);
+    productsResource.addMethod(
+      "GET",
+      productsFetchIntegration,
+      productsFetchWebMobileIntegrationOption
+    );
 
     // GET /products/{id}
     const productIdResource = productsResource.addResource("{id}");
-    productIdResource.addMethod("GET", productsFetchIntegration);
+    productIdResource.addMethod(
+      "GET",
+      productsFetchIntegration,
+      productsFetchWebIntegrationOption
+    );
 
     const productsAdminIntegration = new apiGateway.LambdaIntegration(
       props.productsAdminHandler
@@ -184,6 +465,9 @@ export class EcommerceApiStack extends cdk.Stack {
       requestModels: {
         "application/json": productsModel,
       },
+      authorizer: this.productsAdminAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["admin/web"],
     });
 
     // PUT /products/{id}
@@ -192,9 +476,16 @@ export class EcommerceApiStack extends cdk.Stack {
       requestModels: {
         "application/json": productsModel,
       },
+      authorizer: this.productsAdminAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["admin/web"],
     });
 
     // DELETE /products/{id}
-    productIdResource.addMethod("DELETE", productsAdminIntegration);
+    productIdResource.addMethod("DELETE", productsAdminIntegration, {
+      authorizer: this.productsAdminAuthorizer,
+      authorizationType: apiGateway.AuthorizationType.COGNITO,
+      authorizationScopes: ["admin/web"],
+    });
   }
 }
